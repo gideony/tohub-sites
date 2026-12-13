@@ -115,6 +115,20 @@ docker compose up --build
 > As credenciais do `docker-compose.yml` e do `.env.example` sao apenas de
 > desenvolvimento local. Troque todas em producao.
 
+### Ver o banco visualmente (Prisma Studio)
+
+Sem linha de codigo para consultar: com o banco local rodando e
+`DATABASE_URL` valida no `.env`, abra a interface visual das tabelas:
+
+```bash
+npm run db:studio      # http://localhost:5555
+```
+
+No navegador voce ve e edita clientes, sites, paginas, leads e as demais
+tabelas como planilha. No modo demo (sem `DATABASE_URL`) nao ha banco para
+abrir, porque os dados ficam em memoria. Com Supabase, a alternativa visual
+e o Table Editor no painel do Supabase.
+
 ### Scripts
 
 | Script | O que faz |
@@ -127,6 +141,7 @@ docker compose up --build
 | `npm run db:generate` | Gera o Prisma Client |
 | `npm run db:migrate` | `prisma migrate dev` |
 | `npm run db:seed` | Seed de demonstracao (`prisma/seed.ts`) |
+| `npm run db:studio` | Prisma Studio visual em `http://localhost:5555` |
 
 ## Variaveis de ambiente
 
