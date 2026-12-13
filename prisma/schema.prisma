@@ -1,0 +1,398 @@
+// ToHub Sites — schema multi-tenant.
+// Convencao: `customerId` e o tenant; no banco a coluna chama-se `tenant_id`
+// nos modelos escopados por cliente. `siteId` vira `site_id`.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  CUSTOMER_ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum CustomerStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  SUSPENDED
+  CANCELED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  UNCOLLECTIBLE
+}
+
+enum SiteStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PageStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum DomainType {
+  SUBDOMAIN
+  CUSTOM
+}
+
+enum DomainStatus {
+  PENDING
+  VERIFYING
+  ACTIVE
+  ERROR
+  DISABLED
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CONVERTED
+  ARCHIVED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  DOCUMENT
+  OTHER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(VIEWER)
+  customerId   String?  @map("tenant_id")
+  avatarUrl    String?
+  isActive     Boolean  @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  customer      Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  teamMembers   TeamMember[]
+  auditLogs     AuditLog[]
+  pageVersions  PageVersion[]
+  uploadedMedia MediaAsset[]
+
+  @@index([customerId])
+  @@index([role])
+}
+
+model Customer {
+  id        String         @id @default(cuid())
+  name      String
+  email     String         @unique
+  document  String?        @unique // CPF/CNPJ, apenas digitos
+  phone     String?
+  status    CustomerStatus @default(TRIAL)
+  planId    String?
+  notes     String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  plan          Plan?          @relation(fields: [planId], references: [id], onDelete: SetNull)
+  users         User[]
+  subscriptions Subscription[]
+  invoices      Invoice[]
+  sites         Site[]
+  mediaAssets   MediaAsset[]
+  leads         Lead[]
+  teamMembers   TeamMember[]
+  auditLogs     AuditLog[]
+
+  @@index([status])
+  @@index([planId])
+}
+
+model Plan {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  priceCents      Int
+  currency        String   @default("BRL")
+  interval        String   @default("month") // month | year
+  maxSites        Int      @default(1)
+  maxPagesPerSite Int      @default(5)
+  maxStorageMb    Int      @default(100)
+  maxTeamMembers  Int      @default(1)
+  customDomain    Boolean  @default(false)
+  whiteLabel      Boolean  @default(false)
+  features        Json     @default("[]") // string[]
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  customers     Customer[]
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  customerId         String             @map("tenant_id")
+  planId             String
+  status             SubscriptionStatus @default(TRIALING)
+  currentPeriodStart DateTime           @default(now())
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean            @default(false)
+  canceledAt         DateTime?
+  trialEndsAt        DateTime?
+  externalId         String? // id no provedor de cobranca (mock por enquanto)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  customer Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  plan     Plan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  invoices Invoice[]
+
+  @@index([customerId, status])
+  @@index([planId])
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  customerId     String        @map("tenant_id")
+  subscriptionId String?
+  status         InvoiceStatus @default(OPEN)
+  amountCents    Int
+  currency       String        @default("BRL")
+  description    String?
+  dueAt          DateTime
+  paidAt         DateTime?
+  provider       String        @default("mock")
+  externalId     String?
+  paymentUrl     String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, status])
+  @@index([dueAt])
+}
+
+model Site {
+  id             String     @id @default(cuid())
+  customerId     String     @map("tenant_id")
+  name           String
+  slug           String     @unique // subdominio: <slug>.<dominio-raiz>
+  status         SiteStatus @default(DRAFT)
+  template       String     @default("institucional")
+  description    String?
+  logoUrl        String?
+  faviconUrl     String?
+  primaryColor   String     @default("#2563eb")
+  accentColor    String     @default("#06b6d4")
+  seoTitle       String?
+  seoDescription String?
+  ogImageUrl     String?
+  trackingId     String? // GA4 / GTM, validado por sanitizeTrackingId
+  settings       Json       @default("{}")
+  publishedAt    DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  customer    Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  domains     Domain[]
+  pages       Page[]
+  mediaAssets MediaAsset[]
+  leads       Lead[]
+  auditLogs   AuditLog[]
+
+  @@index([customerId, status])
+}
+
+model Domain {
+  id                String       @id @default(cuid())
+  siteId            String       @map("site_id")
+  hostname          String       @unique
+  type              DomainType   @default(SUBDOMAIN)
+  status            DomainStatus @default(PENDING)
+  isPrimary         Boolean      @default(false)
+  verificationToken String?
+  sslStatus         String       @default("pending") // pending | issued | error | external
+  verifiedAt        DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, status])
+}
+
+model Page {
+  id             String     @id @default(cuid())
+  siteId         String     @map("site_id")
+  title          String
+  slug           String // "" ou "inicio" = home; unico por site
+  status         PageStatus @default(DRAFT)
+  seoTitle       String?
+  seoDescription String?
+  ogImageUrl     String?
+  tree           Json       @default("[]") // arvore de blocos do editor
+  sortOrder      Int        @default(0)
+  isHome         Boolean    @default(false)
+  showInMenu     Boolean    @default(true)
+  publishedAt    DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  site     Site          @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  versions PageVersion[]
+  leads    Lead[]
+
+  @@unique([siteId, slug])
+  @@index([siteId, status, sortOrder])
+}
+
+model PageVersion {
+  id        String   @id @default(cuid())
+  pageId    String
+  version   Int
+  tree      Json
+  note      String?
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  page   Page  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  author User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@unique([pageId, version])
+  @@index([pageId, createdAt])
+}
+
+model MediaAsset {
+  id           String    @id @default(cuid())
+  customerId   String    @map("tenant_id")
+  siteId       String?   @map("site_id")
+  uploadedById String?
+  fileName     String
+  storageKey   String    @unique
+  url          String
+  mimeType     String
+  type         MediaType @default(IMAGE)
+  sizeBytes    Int
+  width        Int?
+  height       Int?
+  alt          String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  site       Site?    @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  uploadedBy User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt])
+  @@index([siteId])
+}
+
+model Lead {
+  id         String     @id @default(cuid())
+  customerId String     @map("tenant_id")
+  siteId     String     @map("site_id")
+  pageId     String?
+  name       String
+  email      String?
+  phone      String?
+  message    String?
+  source     String     @default("formulario")
+  status     LeadStatus @default(NEW)
+  formData   Json       @default("{}")
+  utm        Json       @default("{}")
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  site     Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  page     Page?    @relation(fields: [pageId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, status, createdAt])
+  @@index([siteId, createdAt])
+  @@index([pageId])
+}
+
+model TeamMember {
+  id         String   @id @default(cuid())
+  customerId String   @map("tenant_id")
+  userId     String?
+  email      String
+  name       String?
+  role       Role     @default(EDITOR)
+  invitedAt  DateTime @default(now())
+  acceptedAt DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([customerId, email])
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorEmail String?
+  customerId String?  @map("tenant_id")
+  siteId     String?  @map("site_id")
+  action     String // ex.: site.created, page.published, plan.changed
+  entity     String // ex.: Site, Page, Customer
+  entityId   String?
+  metadata   Json     @default("{}")
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor    User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  site     Site?     @relation(fields: [siteId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt])
+  @@index([siteId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+}
+
+/// Marca da plataforma (white-label do painel). Linha unica: id = "default".
+model PlatformBrand {
+  id           String   @id @default("default")
+  name         String   @default("ToHub Sites")
+  companyName  String   @default("ToHub")
+  logoLightUrl String   @default("/brand/tohub-preta.svg")
+  logoDarkUrl  String   @default("/brand/tohub-branca.svg")
+  symbolUrl    String   @default("/brand/tohub-simbolo.svg")
+  primaryColor String   @default("#2563eb")
+  accentColor  String   @default("#06b6d4")
+  rootDomain   String   @default("tohub.com.br")
+  supportEmail String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}

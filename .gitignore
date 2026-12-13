@@ -1,0 +1,38 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js
+.next/
+out/
+build/
+next-env.d.ts
+
+# production / misc
+dist/
+coverage/
+*.tsbuildinfo
+
+# env (never commit real secrets)
+.env
+.env*.local
+
+# logs / debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# uploads locais de demo
+public/uploads/*
+!public/uploads/.gitkeep
+
+# Logos PNG sao omitidos de proposito: a marca versionada e apenas SVG.
+public/brand/*.png
